@@ -18,5 +18,12 @@ ${excel.trim()}
 // ------------------------------------------------------------------------------------------------
 ${core.trim()}
 `;
+// Office Scripts rule: array method callbacks must be inline arrow functions (no `.map(fnName)`).
+const badCallback = /\.(map|filter|forEach|some|every|find|findIndex|reduce|reduceRight|sort|flatMap)\(\s*(function\b|[A-Za-z_$][\w$.]*\s*[,)])/;
+const problems = out.split('\n').map((l, i) => (badCallback.test(l) ? `line ${i + 1}: ${l.trim()}` : '')).filter((x) => x);
+if (problems.length) {
+  console.error('Office Scripts only allows arrow functions in array method callbacks:\n' + problems.join('\n'));
+  process.exit(1);
+}
 writeFileSync('powerautomate/MyFOC-OfficeScript.ts', out);
 console.log(`Wrote powerautomate/MyFOC-OfficeScript.ts (${out.split('\n').length} lines)`);

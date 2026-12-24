@@ -670,7 +670,7 @@ function handle(req: Req, t: Tables, cfg: Config): object {
         return submit(req, t, cfg);
       case 'history': {
         const ba = sessionBA(t, cfg, req.token);
-        return { ok: true, requests: readHeaders(t).filter((h) => h.baId === ba.baId && h.commit === 'Committed').sort((a, b) => b.submittedAt - a.submittedAt).map(summary) };
+        return { ok: true, requests: readHeaders(t).filter((h) => h.baId === ba.baId && h.commit === 'Committed').sort((a, b) => b.submittedAt - a.submittedAt).map((h) => summary(h)) };
       }
       case 'request':
         return requestDetail(req, t, cfg);
