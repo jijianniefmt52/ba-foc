@@ -159,7 +159,10 @@ export function EmptyState({ icon, title, children }: { icon: ReactNode; title: 
   );
 }
 
-export function Logo({ size = 40 }: { size?: number }) {
+/** Brand logo. "mark" = heart and wings only (header); "full" = Daily life FOREVER52 Professional (login). */
+export function Logo({ size = 40, variant = 'mark' }: { size?: number; variant?: 'mark' | 'full' }) {
   // BASE_URL keeps the path right on GitHub Pages (site lives under /myfoc/).
-  return <img src={`${import.meta.env.BASE_URL}logo.svg`} height={size} width={Math.round(size * 1.875)} alt="Make Forever Trading LLC" />;
+  const file = variant === 'full' ? 'logo-full.png' : 'logo-mark.png';
+  const ratio = variant === 'full' ? 472 / 320 : 214 / 96;
+  return <img src={`${import.meta.env.BASE_URL}${file}`} height={size} width={Math.round(size * ratio)} alt="Daily life FOREVER52 Professional" />;
 }
