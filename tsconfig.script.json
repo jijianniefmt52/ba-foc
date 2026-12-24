@@ -1,0 +1,14 @@
+{
+  // Type-checks the generated Office Script the way Office Scripts compiles it (strict, no `any`).
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["ES2017"],
+    "strict": true,
+    "noImplicitAny": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": [],
+    "tsBuildInfoFile": "./node_modules/.tmp/script.tsbuildinfo"
+  },
+  "files": ["powerautomate/MyFOC-OfficeScript.ts", "powerautomate/excelscript-stub.d.ts"]
+}

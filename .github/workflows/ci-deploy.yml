@@ -1,0 +1,61 @@
+# Test, build and publish MyFOC to GitHub Pages.
+# Needs one repository secret: VITE_FLOW_URL (the HTTP URL of the "MyFOC API" Power Automate flow).
+# Settings -> Pages -> Source must be "GitHub Actions".
+name: CI and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Office Script is up to date
+        run: |
+          npm run build:script
+          git diff --exit-code -- powerautomate/MyFOC-OfficeScript.ts
+      - name: Build
+        env:
+          VITE_FLOW_URL: ${{ secrets.VITE_FLOW_URL }}
+        run: |
+          if [ -z "$VITE_FLOW_URL" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "Repository secret VITE_FLOW_URL is not set"; exit 1
+          fi
+          npm run build
+      - name: Confidential values are not in the site
+        run: |
+          if grep -RniE "tolerance|pbkdf2|demo-pepper|DEMO-" dist; then echo "Confidential text found in dist"; exit 1; fi
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: dist
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

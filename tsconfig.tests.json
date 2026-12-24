@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "noUnusedLocals": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tests.tsbuildinfo"
+  },
+  "include": ["powerautomate/src/core.ts", "powerautomate/src/memory.ts", "shared", "tests"]
+}
+
