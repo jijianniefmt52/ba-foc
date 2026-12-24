@@ -21,7 +21,7 @@ export default function BALayout({ children }: { children: ReactNode }) {
           <Logo size={26} />
           <div className="leading-tight">
             <p className="text-[15px] font-bold text-primary">BA Monthly FOC</p>
-            <p className="text-[11px] text-muted">Make Forever Trading LLC</p>
+            <p className="text-[11px] text-muted">Forever Makeup Trading LLC</p>
           </div>
         </div>
       </header>
