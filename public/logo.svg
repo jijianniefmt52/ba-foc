@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#881337"/><path d="M20 44V22h4.5l7.5 11 7.5-11H44v22h-5V31l-7 10-7-10v13z" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 64" role="img" aria-label="Make Forever Trading LLC">
+  <g fill="none" stroke="#ED368E" stroke-width="3.6" stroke-linecap="round">
+    <path d="M37 27 L13 19"/><path d="M37 33 L16 29"/><path d="M39 39 L22 39"/>
+    <path d="M83 27 L107 19"/><path d="M83 33 L104 29"/><path d="M81 39 L98 39"/>
+  </g>
+  <path fill="#ED368E" d="M60 56 C41 43 33 31 38 22 C43 13 55 13 60 22 C65 13 77 13 82 22 C87 31 79 43 60 56 Z"/>
+  <path fill="#fff" d="M60 47 C48 39 44 31 47 26 C50 21 56 22 60 28 C64 22 70 21 73 26 C76 31 72 39 60 47 Z"/>
+</svg>

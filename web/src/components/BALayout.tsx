@@ -20,8 +20,8 @@ export default function BALayout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2.5 px-4">
           <Logo size={30} />
           <div className="leading-tight">
-            <p className="text-[15px] font-bold text-primary">MyFOC</p>
-            <p className="text-[11px] text-muted">BA Monthly FOC Portal</p>
+            <p className="text-[15px] font-bold text-primary">BA Monthly FOC</p>
+            <p className="text-[11px] text-muted">Make Forever Trading LLC</p>
           </div>
         </div>
       </header>

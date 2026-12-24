@@ -160,5 +160,6 @@ export function EmptyState({ icon, title, children }: { icon: ReactNode; title: 
 }
 
 export function Logo({ size = 40 }: { size?: number }) {
-  return <img src="/logo.svg" width={size} height={size} alt="MyFOC" className="rounded-xl" />;
+  // BASE_URL keeps the path right on GitHub Pages (site lives under /myfoc/).
+  return <img src={`${import.meta.env.BASE_URL}logo.svg`} height={size} width={Math.round(size * 1.875)} alt="Make Forever Trading LLC" />;
 }
