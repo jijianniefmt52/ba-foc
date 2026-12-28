@@ -12,11 +12,11 @@ function main(workbook: ExcelScript.Workbook, payload: string): string {
   if (PIN_PEPPER.indexOf('REPLACE-') === 0 || SESSION_SECRET.indexOf('REPLACE-') === 0) {
     return JSON.stringify({ ok: false, error: 'The MyFOC script is not configured yet (PIN_PEPPER / SESSION_SECRET).' });
   }
-  let req: Req;
-  try {
-    req = JSON.parse(payload) as Req;
-  } catch (e) {
-    return JSON.stringify({ ok: false, error: 'Invalid request.' });
+  const req = parsePayload(payload);
+  if (!req) {
+    // Show what arrived (digits masked, so a PIN is never echoed) to help fix the flow's payload setting.
+    const seen = String(payload === undefined || payload === null ? '' : payload).slice(0, 80).replace(/\d/g, '#');
+    return JSON.stringify({ ok: false, error: `Invalid request. The script received: ${seen || '(empty)'}` });
   }
   const tables = new ExcelTables(workbook);
   return JSON.stringify(handle(req, tables, { pepper: PIN_PEPPER, sessionSecret: SESSION_SECRET, now: Date.now(), random: Math.random }));
@@ -49,11 +49,15 @@ class ExcelTables implements Tables {
 
   read(name: string): RowObj[] {
     const d = this.load(name);
-    return d.rows.map((r) => {
+    // Plain loops and a fresh array: the Office Scripts runtime does not always give
+    // arrays from the workbook the usual methods (forEach failed there).
+    const out: RowObj[] = [];
+    for (let r = 0; r < d.rows.length; r++) {
       const o: RowObj = {};
-      d.headers.forEach((h, i) => { o[h] = r[i]; });
-      return o;
-    });
+      for (let i = 0; i < d.headers.length; i++) o[d.headers[i]] = d.rows[r][i];
+      out.push(o);
+    }
+    return out;
   }
 
   private toValues(headers: string[], row: RowObj): Cell[] {
@@ -276,6 +280,54 @@ function equalBytes(a: number[], b: number[]): boolean {
   return d === 0;
 }
 
+/** Bytes (UTF-8) -> string. */
+function fromUtf8(b: number[]): string {
+  let s = '';
+  for (let i = 0; i < b.length; i++) {
+    const c = b[i];
+    let cp = c;
+    if (c >= 0xf0 && i + 3 < b.length) { cp = ((c & 7) << 18) | ((b[i + 1] & 63) << 12) | ((b[i + 2] & 63) << 6) | (b[i + 3] & 63); i += 3; }
+    else if (c >= 0xe0 && i + 2 < b.length) { cp = ((c & 15) << 12) | ((b[i + 1] & 63) << 6) | (b[i + 2] & 63); i += 2; }
+    else if (c >= 0xc0 && i + 1 < b.length) { cp = ((c & 31) << 6) | (b[i + 1] & 63); i += 1; }
+    if (cp > 0xffff) { cp -= 0x10000; s += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 1023)); }
+    else s += String.fromCharCode(cp);
+  }
+  return s;
+}
+
+/**
+ * Read the request text the flow passes in. Accepts plain JSON, JSON encoded twice, the
+ * {"$content-type","$content":<base64>} wrapper Power Automate uses for text/plain bodies,
+ * a "body" wrapper, a leading BOM, and curly quotes typed in the Excel Run dialog.
+ */
+type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
+
+function parsePayload(payload: string): Req | null {
+  let v: Json = payload;
+  for (let step = 0; step < 5; step++) {
+    if (typeof v === 'string') {
+      const s = v.replace(/^\uFEFF/, '').replace(/[\u201C\u201D]/g, '"').replace(/[\u2018\u2019]/g, "'").trim();
+      if (!s) return null;
+      try {
+        v = JSON.parse(s) as Json;
+      } catch (e) {
+        return null;
+      }
+      continue;
+    }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const o = v as { [k: string]: Json };
+    if (typeof o['$content'] === 'string') {
+      v = fromUtf8(fromB64url(String(o['$content']).replace(/\+/g, '-').replace(/\//g, '_')));
+      continue;
+    }
+    if (typeof o['action'] === 'string') return JSON.parse(JSON.stringify(o)) as Req;
+    if (o['body'] !== undefined) { v = o['body']; continue; }
+    return null;
+  }
+  return null;
+}
+
 const HASH_ITERATIONS = 5000;
 
 /** Format: pbkdf2$<iterations>$<salt>$<hash>. The secret is first HMAC'd with the server-side pepper. */
@@ -413,27 +465,29 @@ interface Header {
 }
 interface Settings { allowance: number; tolerance: number; currency: string; belowAllowed: boolean; overVerification: boolean; allowDuplicates: boolean; multipleUnits: boolean; maxUnits: number; carryForward: boolean; manual: boolean }
 
-function readProducts(t: Tables): Product[] {
+function readProducts(t: ExcelTables): Product[] {
   return t.read(T.products).filter((r) => str(r['SKU Code'])).map((r) => ({
     sku: str(r['SKU Code']), name: str(r['Product Name']), brand: str(r['Brand']), rrp: toFils(r['RRP']), active: yes(r['Active']), barcode: textNum(r['Barcode']),
   }));
 }
 
-function readBAs(t: Tables): BA[] {
+function readBAs(t: ExcelTables): BA[] {
   const out: BA[] = [];
-  t.read(T.bas).forEach((r, idx) => {
-    if (isBlank(r)) return;
+  const rows = t.read(T.bas);
+  for (let idx = 0; idx < rows.length; idx++) {
+    const r = rows[idx];
+    if (isBlank(r)) continue;
     const al = str(r['Monthly Allowance']);
     out.push({
       idx, baId: str(r['BA ID']), mobile: normalizeMobile(textNum(r['Mobile Number'])) ?? '', pinHash: str(r['PIN Hash']), setPin: textNum(r['Set PIN']),
       name: str(r['BA Name']), store: str(r['Store']), retailer: str(r['Retailer']), active: yes(r['Active']),
       allowance: al === '' ? null : toFils(al), fails: int(r['Failed Logins']), lockedUntil: cellDate(r['Locked Until']),
     });
-  });
+  }
   return out;
 }
 
-function readSettings(t: Tables): Settings {
+function readSettings(t: ExcelTables): Settings {
   const m: { [k: string]: string } = {};
   for (const r of t.read(T.settings)) m[str(r['Setting']).toLowerCase()] = str(r['Value']);
   const g = (k: string) => m[k.toLowerCase()] ?? '';
@@ -452,7 +506,7 @@ function readSettings(t: Tables): Settings {
   };
 }
 
-function readPeriods(t: Tables, now: number): Period[] {
+function readPeriods(t: ExcelTables, now: number): Period[] {
   const today = dubaiDay(now);
   return t.read(T.periods).filter((r) => int(r['Month']) && int(r['Year'])).map((r) => {
     const o = cellDate(r['Opening Date']);
@@ -466,10 +520,12 @@ function readPeriods(t: Tables, now: number): Period[] {
   });
 }
 
-function readHeaders(t: Tables): Header[] {
+function readHeaders(t: ExcelTables): Header[] {
   const out: Header[] = [];
-  t.read(T.headers).forEach((r, idx) => {
-    if (!str(r['Request ID'])) return;
+  const rows = t.read(T.headers);
+  for (let idx = 0; idx < rows.length; idx++) {
+    const r = rows[idx];
+    if (!str(r['Request ID'])) continue;
     const d = cellDate(r['Submission Date']) ?? 0;
     const tm = r['Submission Time'];
     out.push({
@@ -480,7 +536,7 @@ function readHeaders(t: Tables): Header[] {
       unused: toFils(r['Unused Allowance']), verification: str(r['Verification Status']), status: str(r['Request Status']),
       commit: str(r['Commit State']) || 'Committed', lineCount: int(r['Line Count']), baRemarks: str(r['BA Remarks']), idemKey: str(r['Idempotency Key']),
     });
-  });
+  }
   return out;
 }
 
@@ -506,7 +562,7 @@ function summary(h: Header) {
   };
 }
 
-function audit(t: Tables, cfg: Config, userId: string, action: string, result: string, description = '', requestId = '') {
+function audit(t: ExcelTables, cfg: Config, userId: string, action: string, result: string, description = '', requestId = '') {
   t.append(T.audit, [{
     'Event ID': `EV-${cfg.now.toString(36).toUpperCase()}-${Math.floor(cfg.random() * 1e6)}`,
     Timestamp: toSerial(cfg.now), 'User ID': userId, 'User Role': 'BA', Action: action, 'Request ID': requestId,
@@ -515,7 +571,7 @@ function audit(t: Tables, cfg: Config, userId: string, action: string, result: s
 }
 
 /** MIS types a PIN into "Set PIN" -> it is hashed into "PIN Hash" and cleared. Also assigns missing BA IDs. */
-function migratePins(t: Tables, cfg: Config): number {
+function migratePins(t: ExcelTables, cfg: Config): number {
   const bas = readBAs(t);
   let maxId = 0;
   for (const b of bas) maxId = Math.max(maxId, int(b.baId.replace(/\D/g, '')));
@@ -526,9 +582,11 @@ function migratePins(t: Tables, cfg: Config): number {
       maxId++;
       patch['BA ID'] = `BA${String(maxId).padStart(4, '0')}`;
     }
-    if (b.setPin) {
-      if (/^\d{4,8}$/.test(b.setPin)) {
-        patch['PIN Hash'] = hashSecret(b.setPin, cfg);
+    // A plain PIN typed into "PIN Hash" by mistake is treated like "Set PIN" (and so removed).
+    const typedPin = b.setPin || (/^\d{4,8}$/.test(b.pinHash) ? b.pinHash : '');
+    if (typedPin) {
+      if (/^\d{4,8}$/.test(typedPin)) {
+        patch['PIN Hash'] = hashSecret(typedPin, cfg);
         patch['Failed Logins'] = 0;
         patch['Locked Until'] = '';
       }
@@ -568,7 +626,7 @@ function allowanceFor(ba: BA, s: Settings, period: Period | null, headers: Heade
   return base + (effective(headers, ba.baId, pm, py)?.unused ?? 0);
 }
 
-function profile(t: Tables, cfg: Config, ba: BA, includeProducts: boolean) {
+function profile(t: ExcelTables, cfg: Config, ba: BA, includeProducts: boolean) {
   const s = readSettings(t);
   const periods = readPeriods(t, cfg.now);
   const headers = readHeaders(t);
@@ -597,7 +655,7 @@ function profile(t: Tables, cfg: Config, ba: BA, includeProducts: boolean) {
   };
 }
 
-function assess(t: Tables, cfg: Config, ba: BA, input: { sku: string; qty: number }[]) {
+function assess(t: ExcelTables, cfg: Config, ba: BA, input: { sku: string; qty: number }[]) {
   const s = readSettings(t);
   const periods = readPeriods(t, cfg.now);
   const headers = readHeaders(t);
@@ -646,7 +704,7 @@ function assess(t: Tables, cfg: Config, ba: BA, input: { sku: string; qty: numbe
   };
 }
 
-function sessionBA(t: Tables, cfg: Config, token: string | undefined): BA {
+function sessionBA(t: ExcelTables, cfg: Config, token: string | undefined): BA {
   const baId = readToken(token ?? '', cfg);
   const ba = baId ? readBAs(t).find((b) => b.baId === baId) : undefined;
   if (!ba || !ba.active) throw new Error(SESSION_ERROR);
@@ -655,7 +713,7 @@ function sessionBA(t: Tables, cfg: Config, token: string | undefined): BA {
 
 const SESSION_ERROR = '__MYFOC_SESSION__';
 
-function handle(req: Req, t: Tables, cfg: Config): object {
+function handle(req: Req, t: ExcelTables, cfg: Config): object {
   try {
     switch (req.action) {
       case 'ping':
@@ -683,7 +741,7 @@ function handle(req: Req, t: Tables, cfg: Config): object {
   }
 }
 
-function login(req: Req, t: Tables, cfg: Config): object {
+function login(req: Req, t: ExcelTables, cfg: Config): object {
   migratePins(t, cfg);
   const mobile = normalizeMobile(req.mobile);
   const pin = String(req.pin ?? '');
@@ -711,7 +769,7 @@ function login(req: Req, t: Tables, cfg: Config): object {
   return { ...profile(t, cfg, ba, true), token: makeToken(ba.baId, cfg) };
 }
 
-function submit(req: Req, t: Tables, cfg: Config): object {
+function submit(req: Req, t: ExcelTables, cfg: Config): object {
   const ba = sessionBA(t, cfg, req.token);
   const key = str(req.idempotencyKey);
   if (!/^[A-Za-z0-9-]{8,64}$/.test(key)) return { ok: false, error: 'Invalid request.' };
@@ -734,7 +792,8 @@ function submit(req: Req, t: Tables, cfg: Config): object {
   if (partial.length) {
     const ids = partial.map((h) => h.requestId);
     const lineIdx: number[] = [];
-    t.read(T.lines).forEach((r, i) => { if (ids.indexOf(str(r['Request ID'])) >= 0) lineIdx.push(i); });
+    const lineRows = t.read(T.lines);
+    for (let i = 0; i < lineRows.length; i++) if (ids.indexOf(str(lineRows[i]['Request ID'])) >= 0) lineIdx.push(i);
     t.removeRows(T.lines, lineIdx);
     t.removeRows(T.headers, partial.map((h) => h.idx));
   }
@@ -773,7 +832,7 @@ function submit(req: Req, t: Tables, cfg: Config): object {
   return { ok: true, request: summary({ ...saved, commit: 'Committed' }) };
 }
 
-function requestDetail(req: Req, t: Tables, cfg: Config): object {
+function requestDetail(req: Req, t: ExcelTables, cfg: Config): object {
   const ba = sessionBA(t, cfg, req.token);
   const h = readHeaders(t).find((x) => x.requestId === str(req.requestId) && x.commit === 'Committed');
   if (!h || h.baId !== ba.baId) return { ok: false, error: 'Request not found.' };
